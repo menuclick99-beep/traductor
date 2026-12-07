@@ -79,7 +79,7 @@
   </div>
 
   <div class="controls">
-    <div class="hint" id="statusText">Toca el micrófono y empieza a hablar</div>
+    <div class="hint" id="statusText">Tocá el micrófono y empezá a hablar</div>
     <button class="mic-btn" id="micBtn" onclick="toggleConversacion()">🎤</button>
 
     <div class="bottom-nav">
@@ -94,7 +94,8 @@
     let charlaActiva = false;
     let recognition = null;
     let procesando = false;
-    let turnoTurista = false; // Alterna el oído del navegador entre tu idioma y el del cliente
+    let turnoTurista = false;
+    let silenciosConsecutivos = 0;
 
     function configurarKey() {
       const k = prompt("Pegá tu API Key de Gemini (Google AI Studio):", API_KEY);
@@ -126,7 +127,8 @@
       if (charlaActiva) {
         btn.classList.add("active");
         btn.textContent = "⏹";
-        turnoTurista = false; // Arrancás hablando vos
+        turnoTurista = false;
+        silenciosConsecutivos = 0;
         escucharTurno();
       } else {
         detenerTodo();
@@ -136,6 +138,7 @@
     function detenerTodo() {
       charlaActiva = false;
       procesando = false;
+      silenciosConsecutivos = 0;
       if (recognition) {
         try { recognition.abort(); } catch (e) {}
       }
@@ -143,7 +146,7 @@
       const btn = document.getElementById("micBtn");
       btn.classList.remove("active");
       btn.textContent = "🎤";
-      document.getElementById("statusText").textContent = "Toca el micrófono y empieza a hablar";
+      document.getElementById("statusText").textContent = "Tocá el micrófono y empezá a hablar";
     }
 
     function escucharTurno() {
@@ -161,7 +164,6 @@
       const nombreB = document.getElementById("langB").selectedOptions[0].text;
 
       recognition = new SpeechRecognition();
-      // Alterna automáticamente el reconocimiento acústico tras cada intervención
       recognition.lang = turnoTurista ? langB : langA;
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
@@ -176,6 +178,7 @@
         const texto = event.results[0][0].transcript.trim();
         if (!texto) return;
 
+        silenciosConsecutivos = 0;
         procesando = true;
         document.getElementById("statusText").textContent = "Traduciendo...";
 
@@ -184,8 +187,6 @@
         const vozDestino = esMio ? langB : langA;
 
         agregarBurbuja(texto, res.traduccion, esMio);
-
-        // Cambia el turno para la respuesta del otro interlocutor
         turnoTurista = esMio;
 
         hablarYContinuar(res.traduccion, vozDestino);
@@ -193,10 +194,13 @@
 
       recognition.onerror = (e) => {
         if (!charlaActiva) return;
-        // Si hubo silencio ("no-speech"), cambia de idioma de escucha por si habló el otro
         if (e.error === "no-speech") {
-          turnoTurista = !turnoTurista;
-          setTimeout(escucharTurno, 200);
+          silenciosConsecutivos += 1;
+          if (silenciosConsecutivos >= 2) {
+            turnoTurista = !turnoTurista;
+            silenciosConsecutivos = 0;
+          }
+          setTimeout(escucharTurno, 250);
         } else if (e.error !== "aborted") {
           document.getElementById("statusText").textContent = "Reintentando micrófono...";
           setTimeout(escucharTurno, 600);
@@ -204,7 +208,6 @@
       };
 
       recognition.onend = () => {
-        // Si terminó sin resultado y no está traduciendo ni hablando, sigue escuchando
         if (charlaActiva && !procesando) {
           setTimeout(escucharTurno, 250);
         }
@@ -263,8 +266,7 @@ Texto: "${texto}"`;
       utterance.onend = () => {
         procesando = false;
         if (charlaActiva) {
-          // Vuelve a abrir el micrófono automáticamente al terminar de hablar
-          setTimeout(escucharTurno, 300);
+          setTimeout(escucharTurno, 550);
         }
       };
 
