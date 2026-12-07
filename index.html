@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Traducción en vivo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f8f9fa; color: #1f1f1f; height: 100dvh; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+
+    /* Header */
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: #fff; }
+    .pill-btn { background: #f1f3f4; border: none; padding: 8px 14px; border-radius: 20px; font-size: 14px; font-weight: 500; cursor: pointer; color: #1f1f1f; }
+    .pill-btn.active { background: #e8f0fe; color: #1a73e8; }
+    h1 { font-size: 17px; font-weight: 600; }
+
+    /* Selector de idiomas */
+    .lang-bar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #eee; }
+    select { appearance: none; background: #f1f3f4; border: none; padding: 10px 24px 10px 16px; border-radius: 22px; font-size: 15px; font-weight: 500; color: #1f1f1f; cursor: pointer; }
+    .swap-btn { background: #e8f0fe; color: #1a73e8; border: none; width: 38px; height: 38px; border-radius: 50%; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+    /* Área de conversación */
+    .chat-area { flex: 1; padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .bubble { max-width: 88%; padding: 14px 16px; border-radius: 18px; line-height: 1.4; box-shadow: 0 1px 2px rgba(0,0,0,0.06); transition: transform 0.2s; }
+    .bubble.mine { align-self: flex-end; background: #e8f0fe; color: #174ea6; border-bottom-right-radius: 4px; }
+    .bubble.theirs { align-self: flex-start; background: #fff; color: #1f1f1f; border-bottom-left-radius: 4px; }
+    .bubble .orig { font-size: 13px; opacity: 0.7; margin-bottom: 4px; display: block; }
+    .bubble .trans { font-weight: 600; font-size: 19px; display: block; }
+    .placeholder { margin: auto; text-align: center; color: #5f6368; font-size: 15px; padding: 0 20px; }
+
+    /* Modo cara a cara (gira las traducciones para el cliente) */
+    body.face-to-face .bubble.mine .trans { transform: rotate(180deg); margin-top: 6px; }
+
+    /* Controles inferiores */
+    .controls { padding: 12px 16px 20px; background: #fff; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .hint { font-size: 14px; color: #5f6368; min-height: 20px; text-align: center; }
+    .mic-btn { width: 74px; height: 74px; border-radius: 50%; border: none; background: #1a73e8; color: #fff; font-size: 30px; cursor: pointer; box-shadow: 0 4px 14px rgba(26,115,232,0.35); transition: all 0.2s; display: flex; align-items: center; justify-content: center; }
+    .mic-btn.active { background: #d93025; transform: scale(1.06); animation: pulse 1.3s infinite; }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(217,48,37,0.45); }
+      70% { box-shadow: 0 0 0 18px rgba(217,48,37,0); }
+      100% { box-shadow: 0 0 0 0 rgba(217,48,37,0); }
+    }
+
+    /* Barra inferior estilo captura */
+    .bottom-nav { display: flex; background: #f1f3f4; border-radius: 30px; padding: 4px; width: 100%; max-width: 360px; margin-top: 4px; }
+    .nav-item { flex: 1; text-align: center; padding: 8px 0; border-radius: 26px; font-size: 13px; font-weight: 500; color: #5f6368; cursor: pointer; }
+    .nav-item.active { background: #fff; color: #1a73e8; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <button class="pill-btn" id="btnVista" onclick="toggleVista()">Vista</button>
+    <h1>Traducción en vivo</h1>
+    <button class="pill-btn" onclick="configurarKey()">⚙️ API</button>
+  </header>
+
+  <div class="lang-bar">
+    <select id="langA">
+      <option value="es-AR" selected>Español</option>
+    </select>
+    <button class="swap-btn" onclick="limpiarChat()" title="Limpiar charla">⇄</button>
+    <select id="langB">
+      <option value="en-US" selected>Inglés</option>
+      <option value="pt-BR">Portugués</option>
+      <option value="fr-FR">Francés</option>
+      <option value="it-IT">Italiano</option>
+      <option value="de-DE">Alemán</option>
+    </select>
+  </div>
+
+  <div class="chat-area" id="chatArea">
+    <div class="placeholder" id="placeholder">
+      Tocá el micrófono una vez para iniciar la charla.<br>
+      Detecta solo si hablás vos o el cliente.
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="hint" id="statusText">Toca el micrófono y empieza a hablar</div>
+    <button class="mic-btn" id="micBtn" onclick="toggleConversacion()">🎤</button>
+
+    <div class="bottom-nav">
+      <div class="nav-item" onclick="modoTexto()">Texto</div>
+      <div class="nav-item active">En vivo</div>
+      <div class="nav-item" onclick="limpiarChat()">Limpiar</div>
+    </div>
+  </div>
+
+  <script>
+    let API_KEY = localStorage.getItem("gemini_api_key") || "";
+    let charlaActiva = false;
+    let recognition = null;
+    let procesando = false;
+    let turnoTurista = false; // Alterna el oído del navegador entre tu idioma y el del cliente
+
+    function configurarKey() {
+      const k = prompt("Pegá tu API Key de Gemini (Google AI Studio):", API_KEY);
+      if (k && k.trim()) {
+        API_KEY = k.trim();
+        localStorage.setItem("gemini_api_key", API_KEY);
+      }
+    }
+
+    function toggleVista() {
+      document.body.classList.toggle("face-to-face");
+      document.getElementById("btnVista").classList.toggle("active");
+    }
+
+    function limpiarChat() {
+      document.getElementById("chatArea").innerHTML =
+        '<div class="placeholder" id="placeholder">Tocá el micrófono una vez para iniciar la charla.<br>Detecta solo si hablás vos o el cliente.</div>';
+    }
+
+    function toggleConversacion() {
+      if (!API_KEY) {
+        configurarKey();
+        if (!API_KEY) return;
+      }
+
+      charlaActiva = !charlaActiva;
+      const btn = document.getElementById("micBtn");
+
+      if (charlaActiva) {
+        btn.classList.add("active");
+        btn.textContent = "⏹";
+        turnoTurista = false; // Arrancás hablando vos
+        escucharTurno();
+      } else {
+        detenerTodo();
+      }
+    }
+
+    function detenerTodo() {
+      charlaActiva = false;
+      procesando = false;
+      if (recognition) {
+        try { recognition.abort(); } catch (e) {}
+      }
+      window.speechSynthesis.cancel();
+      const btn = document.getElementById("micBtn");
+      btn.classList.remove("active");
+      btn.textContent = "🎤";
+      document.getElementById("statusText").textContent = "Toca el micrófono y empieza a hablar";
+    }
+
+    function escucharTurno() {
+      if (!charlaActiva || procesando) return;
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        alert("Usá Google Chrome en el celular para el reconocimiento de voz.");
+        detenerTodo();
+        return;
+      }
+
+      const langA = document.getElementById("langA").value;
+      const langB = document.getElementById("langB").value;
+      const nombreB = document.getElementById("langB").selectedOptions[0].text;
+
+      recognition = new SpeechRecognition();
+      // Alterna automáticamente el reconocimiento acústico tras cada intervención
+      recognition.lang = turnoTurista ? langB : langA;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        document.getElementById("statusText").textContent = turnoTurista
+          ? `Escuchando al cliente (${nombreB})...`
+          : "Escuchándote (Español)...";
+      };
+
+      recognition.onresult = async (event) => {
+        const texto = event.results[0][0].transcript.trim();
+        if (!texto) return;
+
+        procesando = true;
+        document.getElementById("statusText").textContent = "Traduciendo...";
+
+        const res = await traducirBidireccional(texto, nombreB);
+        const esMio = res.origen === "ES";
+        const vozDestino = esMio ? langB : langA;
+
+        agregarBurbuja(texto, res.traduccion, esMio);
+
+        // Cambia el turno para la respuesta del otro interlocutor
+        turnoTurista = esMio;
+
+        hablarYContinuar(res.traduccion, vozDestino);
+      };
+
+      recognition.onerror = (e) => {
+        if (!charlaActiva) return;
+        // Si hubo silencio ("no-speech"), cambia de idioma de escucha por si habló el otro
+        if (e.error === "no-speech") {
+          turnoTurista = !turnoTurista;
+          setTimeout(escucharTurno, 200);
+        } else if (e.error !== "aborted") {
+          document.getElementById("statusText").textContent = "Reintentando micrófono...";
+          setTimeout(escucharTurno, 600);
+        }
+      };
+
+      recognition.onend = () => {
+        // Si terminó sin resultado y no está traduciendo ni hablando, sigue escuchando
+        if (charlaActiva && !procesando) {
+          setTimeout(escucharTurno, 250);
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch (e) {}
+    }
+
+    async function traducirBidireccional(texto, idiomaExtranjero) {
+      const prompt = `Sos un intérprete simultáneo en un restaurante de Buenos Aires.
+Analizá el siguiente texto hablado y detectá si está en Español o en ${idiomaExtranjero}.
+- Si está en Español, traducilo de forma natural y cordial al ${idiomaExtranjero}.
+- Si está en ${idiomaExtranjero} (u otro idioma extranjero), traducilo al Español argentino natural.
+
+Respondé ÚNICAMENTE con un JSON válido con este formato exacto:
+{"origen": "ES" o "EXT", "traduccion": "texto traducido"}
+
+Texto: "${texto}"`;
+
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${API_KEY}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json"
+            }
+          })
+        });
+        const data = await response.json();
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        return JSON.parse(raw);
+      } catch (err) {
+        return { origen: turnoTurista ? "EXT" : "ES", traduccion: "Error de red al traducir." };
+      }
+    }
+
+    function hablarYContinuar(texto, langCode) {
+      if (!("speechSynthesis" in window)) {
+        procesando = false;
+        if (charlaActiva) escucharTurno();
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(texto);
+      utterance.lang = langCode;
+      utterance.rate = 1.05;
+
+      document.getElementById("statusText").textContent = "Hablando...";
+
+      utterance.onend = () => {
+        procesando = false;
+        if (charlaActiva) {
+          // Vuelve a abrir el micrófono automáticamente al terminar de hablar
+          setTimeout(escucharTurno, 300);
+        }
+      };
+
+      utterance.onerror = () => {
+        procesando = false;
+        if (charlaActiva) escucharTurno();
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function agregarBurbuja(original, traducido, esMio) {
+      const ph = document.getElementById("placeholder");
+      if (ph) ph.remove();
+
+      const chat = document.getElementById("chatArea");
+      const div = document.createElement("div");
+      div.className = "bubble " + (esMio ? "mine" : "theirs");
+      div.innerHTML = `<span class="orig">${original}</span><span class="trans">${traducido}</span>`;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function modoTexto() {
+      const txt = prompt("Escribí algo para traducir:");
+      if (!txt) return;
+      const nombreB = document.getElementById("langB").selectedOptions[0].text;
+      const langB = document.getElementById("langB").value;
+      const res = await traducirBidireccional(txt, nombreB);
+      const esMio = res.origen === "ES";
+      agregarBurbuja(txt, res.traduccion, esMio);
+      hablarYContinuar(res.traduccion, esMio ? langB : "es-AR");
+    }
+  </script>
+</body>
+</html>
