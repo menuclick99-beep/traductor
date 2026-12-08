@@ -61,8 +61,8 @@
     <select id="langA">
       <option value="es-AR" selected>Español</option>
     </select>
-    <button class="swap-btn" onclick="limpiarChat()" title="Limpiar charla">⇄</button>
-    <select id="langB">
+    <button class="swap-btn" onclick="cambiarTurno()" title="Cambiar turno (vos / cliente)">⇄</button>
+    <select id="langB" onchange="alCambiarIdioma()">
       <option value="en-US" selected>Inglés</option>
       <option value="pt-BR">Portugués</option>
       <option value="fr-FR">Francés</option>
@@ -96,12 +96,51 @@
     let procesando = false;
     let turnoTurista = false;
     let silenciosConsecutivos = 0;
+    let restartTimer = null;
+    let hablarTimer = null;
+    let utteranceActual = null;
+    let sesionId = 0;
+
+    function cancelarTimers() {
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+      }
+      if (hablarTimer) {
+        clearTimeout(hablarTimer);
+        hablarTimer = null;
+      }
+    }
+
+    function programarReinicio(delayMs) {
+      if (restartTimer) clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        restartTimer = null;
+        escucharTurno();
+      }, delayMs);
+    }
+
+    function detenerReconocimiento() {
+      if (recognition) {
+        const rec = recognition;
+        recognition = null;
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        try { rec.abort(); } catch (e) {}
+      }
+    }
 
     function configurarKey() {
       const k = prompt("Pegá tu API Key de Gemini (Google AI Studio):", API_KEY);
-      if (k && k.trim()) {
+      if (k !== null) {
         API_KEY = k.trim();
-        localStorage.setItem("gemini_api_key", API_KEY);
+        if (API_KEY) {
+          localStorage.setItem("gemini_api_key", API_KEY);
+        } else {
+          localStorage.removeItem("gemini_api_key");
+        }
       }
     }
 
@@ -115,38 +154,64 @@
         '<div class="placeholder" id="placeholder">Tocá el micrófono una vez para iniciar la charla.<br>Detecta solo si hablás vos o el cliente.</div>';
     }
 
+    function cambiarTurno() {
+      turnoTurista = !turnoTurista;
+      silenciosConsecutivos = 0;
+      const nombreB = document.getElementById("langB").selectedOptions[0].text;
+      if (charlaActiva && !procesando) {
+        cancelarTimers();
+        detenerReconocimiento();
+        programarReinicio(150);
+      } else if (!charlaActiva) {
+        document.getElementById("statusText").textContent = turnoTurista
+          ? `Próximo turno: cliente (${nombreB})`
+          : "Próximo turno: vos (Español)";
+      }
+    }
+
+    function alCambiarIdioma() {
+      if (charlaActiva && !procesando) {
+        cancelarTimers();
+        detenerReconocimiento();
+        programarReinicio(150);
+      }
+    }
+
     function toggleConversacion() {
       if (!API_KEY) {
         configurarKey();
         if (!API_KEY) return;
       }
 
-      charlaActiva = !charlaActiva;
-      const btn = document.getElementById("micBtn");
-
-      if (charlaActiva) {
+      if (!charlaActiva) {
+        sesionId += 1;
+        charlaActiva = true;
+        procesando = false;
+        silenciosConsecutivos = 0;
+        const btn = document.getElementById("micBtn");
         btn.classList.add("active");
         btn.textContent = "⏹";
-        turnoTurista = false;
-        silenciosConsecutivos = 0;
         escucharTurno();
       } else {
         detenerTodo();
       }
     }
 
-    function detenerTodo() {
+    function detenerTodo(mensajeEstado = "Tocá el micrófono y empezá a hablar") {
+      sesionId += 1;
       charlaActiva = false;
       procesando = false;
       silenciosConsecutivos = 0;
-      if (recognition) {
-        try { recognition.abort(); } catch (e) {}
+      cancelarTimers();
+      detenerReconocimiento();
+      utteranceActual = null;
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
       }
-      window.speechSynthesis.cancel();
       const btn = document.getElementById("micBtn");
       btn.classList.remove("active");
       btn.textContent = "🎤";
-      document.getElementById("statusText").textContent = "Tocá el micrófono y empezá a hablar";
+      document.getElementById("statusText").textContent = mensajeEstado;
     }
 
     function escucharTurno() {
@@ -159,63 +224,100 @@
         return;
       }
 
+      detenerReconocimiento();
+
       const langA = document.getElementById("langA").value;
       const langB = document.getElementById("langB").value;
       const nombreB = document.getElementById("langB").selectedOptions[0].text;
+      const miSesion = sesionId;
 
-      recognition = new SpeechRecognition();
-      recognition.lang = turnoTurista ? langB : langA;
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
+      const rec = new SpeechRecognition();
+      recognition = rec;
+      rec.lang = turnoTurista ? langB : langA;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
 
-      recognition.onstart = () => {
+      let retryDelay = 250;
+      let errorFatal = false;
+
+      rec.onstart = () => {
+        if (rec !== recognition || !charlaActiva) return;
         document.getElementById("statusText").textContent = turnoTurista
           ? `Escuchando al cliente (${nombreB})...`
           : "Escuchándote (Español)...";
       };
 
-      recognition.onresult = async (event) => {
+      rec.onresult = async (event) => {
+        if (rec !== recognition || !charlaActiva) return;
         const texto = event.results[0][0].transcript.trim();
         if (!texto) return;
 
         silenciosConsecutivos = 0;
         procesando = true;
+        cancelarTimers();
+        detenerReconocimiento();
         document.getElementById("statusText").textContent = "Traduciendo...";
 
         const res = await traducirBidireccional(texto, nombreB);
+        if (!charlaActiva || miSesion !== sesionId) return;
+
+        if (res.error) {
+          document.getElementById("statusText").textContent = res.traduccion;
+          procesando = false;
+          programarReinicio(1500);
+          return;
+        }
+
         const esMio = res.origen === "ES";
         const vozDestino = esMio ? langB : langA;
 
         agregarBurbuja(texto, res.traduccion, esMio);
         turnoTurista = esMio;
 
-        hablarYContinuar(res.traduccion, vozDestino);
+        hablarYContinuar(res.traduccion, vozDestino, miSesion);
       };
 
-      recognition.onerror = (e) => {
-        if (!charlaActiva) return;
+      rec.onerror = (e) => {
+        if (rec !== recognition || !charlaActiva) return;
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          errorFatal = true;
+          detenerTodo("Permiso de micrófono denegado. Habilitalo en el navegador.");
+          return;
+        }
+        if (e.error === "audio-capture") {
+          errorFatal = true;
+          detenerTodo("No se detectó un micrófono disponible.");
+          return;
+        }
         if (e.error === "no-speech") {
           silenciosConsecutivos += 1;
           if (silenciosConsecutivos >= 2) {
             turnoTurista = !turnoTurista;
             silenciosConsecutivos = 0;
           }
-          setTimeout(escucharTurno, 250);
+          retryDelay = 250;
         } else if (e.error !== "aborted") {
           document.getElementById("statusText").textContent = "Reintentando micrófono...";
-          setTimeout(escucharTurno, 600);
+          retryDelay = 600;
         }
       };
 
-      recognition.onend = () => {
-        if (charlaActiva && !procesando) {
-          setTimeout(escucharTurno, 250);
+      rec.onend = () => {
+        if (rec !== recognition) return;
+        recognition = null;
+        if (charlaActiva && !procesando && !errorFatal) {
+          programarReinicio(retryDelay);
         }
       };
 
       try {
-        recognition.start();
-      } catch (e) {}
+        rec.start();
+      } catch (e) {
+        recognition = null;
+        if (charlaActiva && !procesando) {
+          programarReinicio(500);
+        }
+      }
     }
 
     async function traducirBidireccional(texto, idiomaExtranjero) {
@@ -229,51 +331,103 @@ Respondé ÚNICAMENTE con un JSON válido con este formato exacto:
 
 Texto: "${texto}"`;
 
+      const esVertexExpress = API_KEY.startsWith("AQ.");
+      const endpoint = esVertexExpress
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(API_KEY)}`
+        : `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(API_KEY)}`;
+
       try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${API_KEY}`, {
+        const response = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
             generationConfig: {
               temperature: 0.1,
               responseMimeType: "application/json"
             }
           })
         });
-        const data = await response.json();
-        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-        return JSON.parse(raw);
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const msg = data?.error?.message || `Error HTTP ${response.status}`;
+          return { origen: turnoTurista ? "EXT" : "ES", traduccion: `Error de API: ${msg}`, error: true };
+        }
+
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!raw) {
+          return { origen: turnoTurista ? "EXT" : "ES", traduccion: "Sin respuesta del traductor.", error: true };
+        }
+
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.traduccion !== "string" || !parsed.traduccion.trim()) {
+          return { origen: turnoTurista ? "EXT" : "ES", traduccion: "Respuesta inválida del traductor.", error: true };
+        }
+
+        return {
+          origen: parsed.origen === "ES" ? "ES" : "EXT",
+          traduccion: parsed.traduccion.trim(),
+          error: false
+        };
       } catch (err) {
-        return { origen: turnoTurista ? "EXT" : "ES", traduccion: "Error de red al traducir." };
+        const msg = esVertexExpress
+          ? "Error de red/CORS con clave AQ. (Vertex). Probá con una API Key AIza... de Google AI Studio."
+          : "Error de red al traducir.";
+        return { origen: turnoTurista ? "EXT" : "ES", traduccion: msg, error: true };
       }
     }
 
-    function hablarYContinuar(texto, langCode) {
+    function hablarYContinuar(texto, langCode, miSesion = sesionId) {
       if (!("speechSynthesis" in window)) {
         procesando = false;
-        if (charlaActiva) escucharTurno();
+        if (charlaActiva && miSesion === sesionId) {
+          programarReinicio(250);
+        } else {
+          document.getElementById("statusText").textContent = "Tocá el micrófono y empezá a hablar";
+        }
         return;
       }
 
       window.speechSynthesis.cancel();
+      if (hablarTimer) {
+        clearTimeout(hablarTimer);
+        hablarTimer = null;
+      }
+
       const utterance = new SpeechSynthesisUtterance(texto);
+      utteranceActual = utterance;
       utterance.lang = langCode;
       utterance.rate = 1.05;
 
       document.getElementById("statusText").textContent = "Hablando...";
 
-      utterance.onend = () => {
+      let finalizado = false;
+      const finalizarHabla = (delayMs) => {
+        if (finalizado) return;
+        finalizado = true;
+        if (hablarTimer) {
+          clearTimeout(hablarTimer);
+          hablarTimer = null;
+        }
+        utteranceActual = null;
+        if (miSesion !== sesionId) return;
         procesando = false;
         if (charlaActiva) {
-          setTimeout(escucharTurno, 550);
+          programarReinicio(delayMs);
+        } else {
+          document.getElementById("statusText").textContent = "Tocá el micrófono y empezá a hablar";
         }
       };
 
-      utterance.onerror = () => {
-        procesando = false;
-        if (charlaActiva) escucharTurno();
-      };
+      utterance.onend = () => finalizarHabla(550);
+      utterance.onerror = () => finalizarHabla(250);
+
+      const maxMs = Math.min(25000, Math.max(5000, texto.length * 130));
+      hablarTimer = setTimeout(() => {
+        window.speechSynthesis.cancel();
+        finalizarHabla(250);
+      }, maxMs);
 
       window.speechSynthesis.speak(utterance);
     }
@@ -285,20 +439,56 @@ Texto: "${texto}"`;
       const chat = document.getElementById("chatArea");
       const div = document.createElement("div");
       div.className = "bubble " + (esMio ? "mine" : "theirs");
-      div.innerHTML = `<span class="orig">${original}</span><span class="trans">${traducido}</span>`;
+
+      const spanOrig = document.createElement("span");
+      spanOrig.className = "orig";
+      spanOrig.textContent = original;
+
+      const spanTrans = document.createElement("span");
+      spanTrans.className = "trans";
+      spanTrans.textContent = traducido;
+
+      div.appendChild(spanOrig);
+      div.appendChild(spanTrans);
       chat.appendChild(div);
       chat.scrollTop = chat.scrollHeight;
     }
 
     async function modoTexto() {
+      if (!API_KEY) {
+        configurarKey();
+        if (!API_KEY) return;
+      }
+
       const txt = prompt("Escribí algo para traducir:");
-      if (!txt) return;
+      if (!txt || !txt.trim()) return;
+
+      const miSesion = sesionId;
+      if (charlaActiva) {
+        procesando = true;
+        cancelarTimers();
+        detenerReconocimiento();
+      }
+
       const nombreB = document.getElementById("langB").selectedOptions[0].text;
+      const langA = document.getElementById("langA").value;
       const langB = document.getElementById("langB").value;
-      const res = await traducirBidireccional(txt, nombreB);
+
+      document.getElementById("statusText").textContent = "Traduciendo...";
+      const res = await traducirBidireccional(txt.trim(), nombreB);
+      if (miSesion !== sesionId) return;
+
+      if (res.error) {
+        document.getElementById("statusText").textContent = res.traduccion;
+        procesando = false;
+        if (charlaActiva) programarReinicio(1500);
+        return;
+      }
+
       const esMio = res.origen === "ES";
-      agregarBurbuja(txt, res.traduccion, esMio);
-      hablarYContinuar(res.traduccion, esMio ? langB : "es-AR");
+      agregarBurbuja(txt.trim(), res.traduccion, esMio);
+      turnoTurista = esMio;
+      hablarYContinuar(res.traduccion, esMio ? langB : langA, miSesion);
     }
   </script>
 </body>
