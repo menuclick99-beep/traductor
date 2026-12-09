@@ -264,6 +264,10 @@
       min-height: 18px;
       text-align: center;
     }
+    .hint.error {
+      color: #d93025;
+      font-weight: 500;
+    }
     .mic-row {
       display: flex;
       align-items: center;
@@ -435,6 +439,13 @@
     let hablarTimer = null;
     let utteranceActual = null;
     let sesionId = 0;
+    let erroresRedSeguidos = 0;
+
+    function setEstado(texto, esError = false) {
+      const el = document.getElementById("statusText");
+      el.textContent = texto;
+      el.classList.toggle("error", esError);
+    }
 
     function actualizarIndicadorTurno() {
       const paneMe = document.getElementById("paneMe");
@@ -539,9 +550,9 @@
         detenerReconocimiento();
         programarReinicio(150);
       } else if (!charlaActiva) {
-        document.getElementById("statusText").textContent = turnoTurista
+        setEstado(turnoTurista
           ? `Próximo turno: cliente (${nombreB})`
-          : "Próximo turno: vos (Español)";
+          : "Próximo turno: vos (Español)");
       }
     }
 
@@ -578,11 +589,12 @@
       }
     }
 
-    function detenerTodo(mensajeEstado = "Tocá el micrófono y empezá a hablar") {
+    function detenerTodo(mensajeEstado = "Tocá el micrófono y empezá a hablar", esError = false) {
       sesionId += 1;
       charlaActiva = false;
       procesando = false;
       silenciosConsecutivos = 0;
+      erroresRedSeguidos = 0;
       cancelarTimers();
       detenerReconocimiento();
       utteranceActual = null;
@@ -592,7 +604,7 @@
       const btn = document.getElementById("micBtn");
       btn.classList.remove("active");
       btn.textContent = "🎤";
-      document.getElementById("statusText").textContent = mensajeEstado;
+      setEstado(mensajeEstado, esError);
       actualizarIndicadorTurno();
     }
 
@@ -617,7 +629,7 @@
       const rec = new SpeechRecognition();
       recognition = rec;
       rec.lang = turnoTurista ? langB : langA;
-      rec.interimResults = false;
+      rec.interimResults = true;
       rec.maxAlternatives = 1;
 
       let retryDelay = 250;
@@ -626,31 +638,54 @@
       rec.onstart = () => {
         if (rec !== recognition || !charlaActiva) return;
         actualizarIndicadorTurno();
-        document.getElementById("statusText").textContent = turnoTurista
+        setEstado(turnoTurista
           ? `Escuchando al cliente (${nombreB})...`
-          : "Escuchándote (Español)...";
+          : "Escuchándote (Español)...");
       };
 
       rec.onresult = async (event) => {
         if (rec !== recognition || !charlaActiva) return;
-        const texto = event.results[0][0].transcript.trim();
-        if (!texto) return;
 
+        let textoFinal = "";
+        let textoParcial = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            textoFinal += t;
+          } else {
+            textoParcial += t;
+          }
+        }
+
+        if (!textoFinal.trim()) {
+          if (textoParcial.trim()) {
+            erroresRedSeguidos = 0;
+            setEstado(`Escuchando: "${textoParcial.trim()}"`);
+          }
+          return;
+        }
+
+        const texto = textoFinal.trim();
+        erroresRedSeguidos = 0;
         silenciosConsecutivos = 0;
         procesando = true;
         cancelarTimers();
         detenerReconocimiento();
         actualizarIndicadorTurno();
-        document.getElementById("statusText").textContent = "Traduciendo...";
+        setEstado("Traduciendo...");
 
         const res = await traducirBidireccional(texto, nombreB);
         if (!charlaActiva || miSesion !== sesionId) return;
 
         if (res.error) {
-          document.getElementById("statusText").textContent = res.traduccion;
+          if (res.fatal) {
+            detenerTodo(res.traduccion, true);
+            return;
+          }
+          setEstado(res.traduccion, true);
           procesando = false;
           actualizarIndicadorTurno();
-          programarReinicio(1500);
+          programarReinicio(3000);
           return;
         }
 
@@ -668,15 +703,16 @@
         if (rec !== recognition || !charlaActiva) return;
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
           errorFatal = true;
-          detenerTodo("Permiso de micrófono denegado. Habilitalo en el navegador.");
+          detenerTodo("Permiso de micrófono denegado. Habilitalo en el navegador.", true);
           return;
         }
         if (e.error === "audio-capture") {
           errorFatal = true;
-          detenerTodo("No se detectó un micrófono disponible.");
+          detenerTodo("No se detectó un micrófono disponible.", true);
           return;
         }
         if (e.error === "no-speech") {
+          erroresRedSeguidos = 0;
           silenciosConsecutivos += 1;
           if (silenciosConsecutivos >= 2) {
             turnoTurista = !turnoTurista;
@@ -684,9 +720,18 @@
             actualizarIndicadorTurno();
           }
           retryDelay = 250;
+        } else if (e.error === "network") {
+          erroresRedSeguidos += 1;
+          if (erroresRedSeguidos >= 3) {
+            errorFatal = true;
+            detenerTodo("El navegador bloqueó o falló el reconocimiento de voz (red). Probá en Google Chrome o usá Texto.", true);
+            return;
+          }
+          setEstado("Error de red en micrófono, reintentando...", true);
+          retryDelay = 900;
         } else if (e.error !== "aborted") {
-          document.getElementById("statusText").textContent = "Reintentando micrófono...";
-          retryDelay = 600;
+          setEstado(`Error de micrófono (${e.error}), reintentando...`, true);
+          retryDelay = 700;
         }
       };
 
@@ -719,7 +764,7 @@ Respondé ÚNICAMENTE con un JSON válido con este formato exacto:
 
 Texto: "${texto}"`;
 
-      const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+      const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
       try {
         const response = await fetch(endpoint, {
@@ -741,14 +786,16 @@ Texto: "${texto}"`;
         if (!response.ok) {
           console.error("Gemini API error:", response.status, data);
           const msg = data?.error?.message || `Error HTTP ${response.status}`;
-          return { origen: turnoTurista ? "EXT" : "ES", traduccion: `Error de API (${response.status}): ${msg}`, error: true };
+          const fatal = response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404;
+          return { origen: turnoTurista ? "EXT" : "ES", traduccion: `Error de API (${response.status}): ${msg}`, error: true, fatal };
         }
 
-        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        let raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!raw) {
           return { origen: turnoTurista ? "EXT" : "ES", traduccion: "Sin respuesta del traductor.", error: true };
         }
 
+        raw = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed.traduccion !== "string" || !parsed.traduccion.trim()) {
           return { origen: turnoTurista ? "EXT" : "ES", traduccion: "Respuesta inválida del traductor.", error: true };
@@ -772,7 +819,7 @@ Texto: "${texto}"`;
         if (charlaActiva && miSesion === sesionId) {
           programarReinicio(250);
         } else {
-          document.getElementById("statusText").textContent = "Tocá el micrófono y empezá a hablar";
+          setEstado("Tocá el micrófono y empezá a hablar");
         }
         return;
       }
@@ -788,7 +835,7 @@ Texto: "${texto}"`;
       utterance.lang = langCode;
       utterance.rate = 1.05;
 
-      document.getElementById("statusText").textContent = "Hablando...";
+      setEstado("Hablando...");
 
       let finalizado = false;
       const finalizarHabla = (delayMs) => {
@@ -805,7 +852,7 @@ Texto: "${texto}"`;
         if (charlaActiva) {
           programarReinicio(delayMs);
         } else {
-          document.getElementById("statusText").textContent = "Tocá el micrófono y empezá a hablar";
+          setEstado("Tocá el micrófono y empezá a hablar");
         }
       };
 
@@ -884,15 +931,16 @@ Texto: "${texto}"`;
       const langA = document.getElementById("langA").value;
       const langB = document.getElementById("langB").value;
 
-      document.getElementById("statusText").textContent = "Traduciendo...";
+      setEstado("Traduciendo...");
       const res = await traducirBidireccional(txt.trim(), nombreB);
       if (miSesion !== sesionId) return;
 
       if (res.error) {
-        document.getElementById("statusText").textContent = res.traduccion;
+        setEstado(res.traduccion, true);
         procesando = false;
         actualizarIndicadorTurno();
-        if (charlaActiva) programarReinicio(1500);
+        if (charlaActiva && !res.fatal) programarReinicio(3000);
+        if (charlaActiva && res.fatal) detenerTodo(res.traduccion, true);
         return;
       }
 
