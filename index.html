@@ -347,7 +347,7 @@
   <header>
     <button class="pill-btn" id="btnVista" onclick="toggleVista()">Vista cara a cara</button>
     <h1>Traducción en vivo</h1>
-    <button class="pill-btn" onclick="configurarKey()">⚙️ API</button>
+    <button class="pill-btn" id="btnApi" onclick="configurarKey()" title="Opcional: usá tu API Key de Gemini o dejalo vacío para modo gratuito">⚙️ Gratis</button>
   </header>
 
   <main class="split-container">
@@ -440,6 +440,20 @@
     let utteranceActual = null;
     let sesionId = 0;
     let erroresRedSeguidos = 0;
+    let detectorIdioma = null;
+
+    function actualizarBotonApi() {
+      const btn = document.getElementById("btnApi");
+      if (API_KEY) {
+        btn.textContent = "✨ Gemini";
+        btn.classList.add("active");
+        btn.title = "Usando Gemini API. Tocá para cambiar o borrar la clave.";
+      } else {
+        btn.textContent = "⚙️ Gratis";
+        btn.classList.remove("active");
+        btn.title = "Modo gratuito sin API Key. Tocá para agregar clave de Gemini (opcional).";
+      }
+    }
 
     function setEstado(texto, esError = false) {
       const el = document.getElementById("statusText");
@@ -497,7 +511,7 @@
     }
 
     function configurarKey() {
-      const k = prompt("Pegá tu API Key de Gemini (Google AI Studio):", API_KEY);
+      const k = prompt("Opcional: pegá tu API Key de Gemini (Google AI Studio).\nDejala vacía para usar el traductor gratuito sin clave:", API_KEY);
       if (k !== null) {
         API_KEY = k.trim();
         if (API_KEY) {
@@ -505,6 +519,7 @@
         } else {
           localStorage.removeItem("gemini_api_key");
         }
+        actualizarBotonApi();
       }
     }
 
@@ -569,11 +584,6 @@
     }
 
     function toggleConversacion() {
-      if (!API_KEY) {
-        configurarKey();
-        if (!API_KEY) return;
-      }
-
       if (!charlaActiva) {
         sesionId += 1;
         charlaActiva = true;
@@ -674,7 +684,7 @@
         actualizarIndicadorTurno();
         setEstado("Traduciendo...");
 
-        const res = await traducirBidireccional(texto, nombreB);
+        const res = await traducirBidireccional(texto, nombreB, false);
         if (!charlaActiva || miSesion !== sesionId) return;
 
         if (res.error) {
@@ -753,7 +763,67 @@
       }
     }
 
-    async function traducirBidireccional(texto, idiomaExtranjero) {
+    async function detectarEsEspanol(texto, langBCode) {
+      const extPrefix = langBCode.split("-")[0].toLowerCase();
+      try {
+        if ("LanguageDetector" in window) {
+          if (!detectorIdioma) {
+            detectorIdioma = await window.LanguageDetector.create();
+          }
+          const results = await detectorIdioma.detect(texto);
+          const top = results?.[0];
+          if (top && top.confidence >= 0.65) {
+            if (top.detectedLanguage === "es") return true;
+            if (top.detectedLanguage === extPrefix) return false;
+          }
+        }
+      } catch (e) {}
+      return !turnoTurista;
+    }
+
+    async function traducirConMyMemory(texto, esTextoManual) {
+      const langBCode = document.getElementById("langB").value;
+      const esMio = esTextoManual
+        ? await detectarEsEspanol(texto, langBCode)
+        : !turnoTurista;
+
+      const src = esMio ? "es-ES" : langBCode;
+      const dst = esMio ? langBCode : "es-ES";
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(texto)}&langpair=${encodeURIComponent(src + "|" + dst)}&mt=1`;
+
+      try {
+        const response = await fetch(url);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.responseStatus !== 200) {
+          const msg = data?.responseDetails || `Error HTTP ${response.status}`;
+          return { origen: esMio ? "ES" : "EXT", traduccion: `Error del traductor gratuito: ${msg}`, error: true };
+        }
+
+        const mtMatch = Array.isArray(data.matches)
+          ? data.matches.find((m) => m && m["created-by"] === "MT!" && typeof m.translation === "string")
+          : null;
+        const traducido = (mtMatch?.translation || data?.responseData?.translatedText || "").trim();
+
+        if (!traducido) {
+          return { origen: esMio ? "ES" : "EXT", traduccion: "Sin respuesta del traductor.", error: true };
+        }
+
+        return {
+          origen: esMio ? "ES" : "EXT",
+          traduccion: traducido,
+          error: false
+        };
+      } catch (err) {
+        console.error("MyMemory fetch error:", err);
+        return { origen: esMio ? "ES" : "EXT", traduccion: "Error de red al traducir.", error: true };
+      }
+    }
+
+    async function traducirBidireccional(texto, idiomaExtranjero, esTextoManual = false) {
+      if (!API_KEY) {
+        return traducirConMyMemory(texto, esTextoManual);
+      }
+
       const prompt = `Sos un intérprete simultáneo en un restaurante de Buenos Aires.
 Analizá el siguiente texto hablado y detectá si está en Español o en ${idiomaExtranjero}.
 - Si está en Español, traducilo de forma natural y cordial al ${idiomaExtranjero}.
@@ -911,11 +981,6 @@ Texto: "${texto}"`;
     }
 
     async function modoTexto() {
-      if (!API_KEY) {
-        configurarKey();
-        if (!API_KEY) return;
-      }
-
       const txt = prompt("Escribí algo para traducir:");
       if (!txt || !txt.trim()) return;
 
@@ -932,7 +997,7 @@ Texto: "${texto}"`;
       const langB = document.getElementById("langB").value;
 
       setEstado("Traduciendo...");
-      const res = await traducirBidireccional(txt.trim(), nombreB);
+      const res = await traducirBidireccional(txt.trim(), nombreB, true);
       if (miSesion !== sesionId) return;
 
       if (res.error) {
@@ -951,6 +1016,7 @@ Texto: "${texto}"`;
       hablarYContinuar(res.traduccion, esMio ? langB : langA, miSesion);
     }
 
+    actualizarBotonApi();
     actualizarIndicadorTurno();
   </script>
 </body>
