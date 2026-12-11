@@ -20,24 +20,38 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       padding: 10px 14px;
       background: #fff;
       border-bottom: 1px solid #e0e3e7;
       flex-shrink: 0;
     }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
     .pill-btn {
       background: #f1f3f4;
       border: none;
-      padding: 7px 13px;
+      padding: 7px 12px;
       border-radius: 20px;
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
       color: #1f1f1f;
+      white-space: nowrap;
       transition: background 0.15s, color 0.15s;
     }
     .pill-btn.active { background: #e8f0fe; color: #1a73e8; }
-    h1 { font-size: 16px; font-weight: 600; }
+    .pill-btn.back-btn { background: #4a2c11; color: #fff; font-weight: 600; }
+    h1 { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 480px) {
+      header { padding: 8px 10px; gap: 6px; }
+      .pill-btn { padding: 6px 10px; font-size: 12px; }
+      h1 { font-size: 14px; }
+    }
 
     /* Contenedor dividido en 2 mitades */
     .split-container {
@@ -221,6 +235,11 @@
       font-size: 14px;
       font-weight: 400;
     }
+    .trans-label-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
     .trans-tag {
       font-size: 11px;
       font-weight: 600;
@@ -228,6 +247,22 @@
       text-transform: none;
       letter-spacing: 0;
     }
+    .replay-btn {
+      border: none;
+      background: #e8eaed;
+      color: #3c4043;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .replay-btn:hover:not(:disabled) { background: #d2e3fc; color: #1a73e8; }
+    .replay-btn:disabled { opacity: 0.35; cursor: default; }
 
     /* Modo cara a cara: gira la mitad del cliente 180° */
     body.face-to-face .pane-client {
@@ -325,6 +360,51 @@
       width: 100%;
       max-width: 340px;
     }
+    .text-bar {
+      display: none;
+      width: 100%;
+      max-width: 520px;
+      background: #f1f3f4;
+      border-radius: 24px;
+      padding: 4px 4px 4px 8px;
+      align-items: center;
+      gap: 6px;
+    }
+    .text-bar.open { display: flex; }
+    .text-side-pill {
+      border: none;
+      background: #e8f0fe;
+      color: #1a73e8;
+      border-radius: 16px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .text-side-pill.client { background: #e6f4ea; color: #137333; }
+    .text-bar input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      font-size: 15px;
+      color: #1f1f1f;
+      padding: 6px 4px;
+      outline: none;
+    }
+    .text-send-btn {
+      border: none;
+      background: #1a73e8;
+      color: #fff;
+      border-radius: 18px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
     .nav-item {
       flex: 1;
       text-align: center;
@@ -345,7 +425,10 @@
 <body>
 
   <header>
-    <button class="pill-btn" id="btnVista" onclick="toggleVista()">Vista cara a cara</button>
+    <div class="header-left">
+      <button class="pill-btn back-btn" id="btnVolver" onclick="volverACarta()" style="display:none">← Carta</button>
+      <button class="pill-btn" id="btnVista" onclick="toggleVista()">Vista cara a cara</button>
+    </div>
     <h1>Traducción en vivo</h1>
     <button class="pill-btn" id="btnApi" onclick="configurarKey()" title="Opcional: usá tu API Key de Gemini o dejalo vacío para modo gratuito">⚙️ Gratis</button>
   </header>
@@ -357,7 +440,7 @@
         <div class="pane-lang-wrap">
           <span class="pane-dot"></span>
           <select id="langA" onclick="event.stopPropagation()">
-            <option value="es-AR" selected>Español</option>
+            <option value="es-AR" selected>🇦🇷 Español</option>
           </select>
         </div>
         <span class="pane-role" id="roleMe">Vos</span>
@@ -372,7 +455,10 @@
         <div class="pane-trans-wrap">
           <div class="section-label">
             <span>Traducción</span>
-            <span class="trans-tag" id="tagMe"></span>
+            <div class="trans-label-right">
+              <span class="trans-tag" id="tagMe"></span>
+              <button class="replay-btn" id="btnReplayMe" onclick="repetirAudio('me')" title="Repetir audio" disabled>🔊</button>
+            </div>
           </div>
           <div class="trans-box empty" id="transMe">La traducción aparecerá acá...</div>
         </div>
@@ -385,11 +471,11 @@
         <div class="pane-lang-wrap">
           <span class="pane-dot"></span>
           <select id="langB" onchange="alCambiarIdioma()" onclick="event.stopPropagation()">
-            <option value="en-US" selected>Inglés</option>
-            <option value="pt-BR">Portugués</option>
-            <option value="fr-FR">Francés</option>
-            <option value="it-IT">Italiano</option>
-            <option value="de-DE">Alemán</option>
+            <option value="en-US" selected>🇺🇸 Inglés</option>
+            <option value="pt-BR">🇧🇷 Portugués</option>
+            <option value="fr-FR">🇫🇷 Francés</option>
+            <option value="it-IT">🇮🇹 Italiano</option>
+            <option value="de-DE">🇩🇪 Alemán</option>
           </select>
         </div>
         <span class="pane-role" id="roleClient">Cliente</span>
@@ -398,13 +484,16 @@
         <div class="pane-chat-wrap">
           <div class="section-label"><span>Conversación</span></div>
           <div class="pane-chat" id="chatClient">
-            <div class="empty-msg">Lo que habla el cliente aparece acá.</div>
+            <div class="empty-msg" id="emptyClient">What you speak appears here.</div>
           </div>
         </div>
         <div class="pane-trans-wrap">
           <div class="section-label">
             <span>Traducción</span>
-            <span class="trans-tag" id="tagClient"></span>
+            <div class="trans-label-right">
+              <span class="trans-tag" id="tagClient"></span>
+              <button class="replay-btn" id="btnReplayClient" onclick="repetirAudio('client')" title="Repetir audio" disabled>🔊</button>
+            </div>
           </div>
           <div class="trans-box empty" id="transClient">Translation will appear here...</div>
         </div>
@@ -420,9 +509,15 @@
       <button class="side-btn active" id="btnVoz" onclick="toggleVoz()" title="Activar / silenciar voz">🔊</button>
     </div>
 
+    <div class="text-bar" id="textBar">
+      <button class="text-side-pill" id="textSidePill" onclick="cambiarTurno()" title="Cambiar quién escribe">Vos (ES)</button>
+      <input id="textInput" type="text" placeholder="Escribí acá para traducir..." autocomplete="off" onkeydown="if(event.key==='Enter') enviarTexto()" />
+      <button class="text-send-btn" onclick="enviarTexto()">Enviar</button>
+    </div>
+
     <div class="bottom-nav">
-      <div class="nav-item" onclick="modoTexto()">Texto</div>
-      <div class="nav-item active">En vivo</div>
+      <div class="nav-item" id="navTexto" onclick="abrirModoTexto()">Texto</div>
+      <div class="nav-item active" id="navVivo" onclick="cerrarModoTexto()">En vivo</div>
       <div class="nav-item" onclick="limpiarChat()">Limpiar</div>
     </div>
   </div>
@@ -441,6 +536,92 @@
     let sesionId = 0;
     let erroresRedSeguidos = 0;
     let detectorIdioma = null;
+    let backUrl = "";
+    let ultimoAudio = {
+      me: { texto: "", lang: "es-AR" },
+      client: { texto: "", lang: "en-US" }
+    };
+
+    const CLIENT_COPY = {
+      "en-US": { emptyChat: "What you speak appears here.", emptyTrans: "Translation will appear here...", back: "← Menu", short: "EN" },
+      "pt-BR": { emptyChat: "O que você falar aparece aqui.", emptyTrans: "A tradução aparecerá aqui...", back: "← Cardápio", short: "PT" },
+      "fr-FR": { emptyChat: "Ce que vous dites apparaît ici.", emptyTrans: "La traduction apparaîtra ici...", back: "← Carte", short: "FR" },
+      "it-IT": { emptyChat: "Quello che dici appare qui.", emptyTrans: "La traduzione apparirà qui...", back: "← Menù", short: "IT" },
+      "de-DE": { emptyChat: "Was Sie sprechen, erscheint hier.", emptyTrans: "Übersetzung erscheint hier...", back: "← Menü", short: "DE" }
+    };
+
+    function validarUrlSegura(raw) {
+      if (!raw) return "";
+      try {
+        const u = new URL(raw);
+        if (u.protocol === "http:" || u.protocol === "https:") {
+          return u.href;
+        }
+      } catch (e) {}
+      return "";
+    }
+
+    function inicializarDesdeUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const langParam = (params.get("lang") || "").trim().toLowerCase();
+      if (langParam) {
+        const select = document.getElementById("langB");
+        const opciones = Array.from(select.options);
+        const match = opciones.find((o) =>
+          o.value.toLowerCase() === langParam ||
+          o.value.toLowerCase().startsWith(langParam.split("-")[0] + "-")
+        );
+        if (match) {
+          select.value = match.value;
+          turnoTurista = true;
+        }
+      }
+
+      const backParam = validarUrlSegura(params.get("back"));
+      if (backParam) {
+        backUrl = backParam;
+      } else if (document.referrer) {
+        const ref = validarUrlSegura(document.referrer);
+        if (ref) {
+          try {
+            const refUrl = new URL(ref);
+            const curUrl = new URL(window.location.href);
+            if (refUrl.origin !== curUrl.origin || refUrl.pathname !== curUrl.pathname) {
+              backUrl = ref;
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (backUrl) {
+        const btnVolver = document.getElementById("btnVolver");
+        btnVolver.style.display = "inline-flex";
+      }
+      actualizarTextosIdiomaCliente();
+    }
+
+    function actualizarTextosIdiomaCliente() {
+      const langB = document.getElementById("langB").value;
+      const copy = CLIENT_COPY[langB] || CLIENT_COPY["en-US"];
+      const emptyClient = document.getElementById("emptyClient");
+      if (emptyClient) emptyClient.textContent = copy.emptyChat;
+      const transClient = document.getElementById("transClient");
+      if (transClient && transClient.classList.contains("empty")) {
+        transClient.textContent = copy.emptyTrans;
+      }
+      const btnVolver = document.getElementById("btnVolver");
+      if (btnVolver && backUrl) {
+        btnVolver.textContent = copy.back;
+      }
+    }
+
+    function volverACarta() {
+      if (backUrl) {
+        window.location.href = backUrl;
+      } else if (window.history.length > 1) {
+        window.history.back();
+      }
+    }
 
     function actualizarBotonApi() {
       const btn = document.getElementById("btnApi");
@@ -476,6 +657,14 @@
       } else {
         roleMe.textContent = !turnoTurista ? "Tu turno" : "Vos";
         roleClient.textContent = turnoTurista ? "Turno cliente" : "Cliente";
+      }
+
+      const textPill = document.getElementById("textSidePill");
+      if (textPill) {
+        const langB = document.getElementById("langB").value;
+        const short = (CLIENT_COPY[langB] || CLIENT_COPY["en-US"]).short;
+        textPill.classList.toggle("client", turnoTurista);
+        textPill.textContent = turnoTurista ? `Cliente (${short})` : "Vos (ES)";
       }
     }
 
@@ -539,10 +728,13 @@
     }
 
     function limpiarChat() {
+      const langB = document.getElementById("langB").value;
+      const copy = CLIENT_COPY[langB] || CLIENT_COPY["en-US"];
+
       document.getElementById("chatMe").innerHTML =
         '<div class="empty-msg">Lo que hablás vos en Español aparece acá.</div>';
       document.getElementById("chatClient").innerHTML =
-        '<div class="empty-msg">Lo que habla el cliente aparece acá.</div>';
+        `<div class="empty-msg" id="emptyClient">${copy.emptyChat}</div>`;
 
       const transMe = document.getElementById("transMe");
       transMe.textContent = "La traducción aparecerá acá...";
@@ -550,9 +742,14 @@
       document.getElementById("tagMe").textContent = "";
 
       const transClient = document.getElementById("transClient");
-      transClient.textContent = "Translation will appear here...";
+      transClient.textContent = copy.emptyTrans;
       transClient.classList.add("empty");
       document.getElementById("tagClient").textContent = "";
+
+      ultimoAudio.me = { texto: "", lang: "es-AR" };
+      ultimoAudio.client = { texto: "", lang: langB };
+      document.getElementById("btnReplayMe").disabled = true;
+      document.getElementById("btnReplayClient").disabled = true;
     }
 
     function seleccionarTurno(esCliente) {
@@ -576,6 +773,8 @@
     }
 
     function alCambiarIdioma() {
+      actualizarTextosIdiomaCliente();
+      actualizarIndicadorTurno();
       if (charlaActiva && !procesando) {
         cancelarTimers();
         detenerReconocimiento();
@@ -961,6 +1160,11 @@ Texto: "${texto}"`;
       const tagMe = document.getElementById("tagMe");
       const tagClient = document.getElementById("tagClient");
 
+      const langA = document.getElementById("langA").value;
+      const langB = document.getElementById("langB").value;
+      const btnReplayMe = document.getElementById("btnReplayMe");
+      const btnReplayClient = document.getElementById("btnReplayClient");
+
       if (esMio) {
         transMe.textContent = traducido;
         transMe.classList.remove("empty");
@@ -968,7 +1172,12 @@ Texto: "${texto}"`;
 
         transClient.textContent = traducido;
         transClient.classList.remove("empty");
-        tagClient.textContent = `Para el cliente (${nombreB})`;
+        tagClient.textContent = `→ ${nombreB}`;
+
+        ultimoAudio.me = { texto: traducido, lang: langB };
+        ultimoAudio.client = { texto: traducido, lang: langB };
+        btnReplayMe.disabled = false;
+        btnReplayClient.disabled = false;
       } else {
         transClient.textContent = traducido;
         transClient.classList.remove("empty");
@@ -976,13 +1185,50 @@ Texto: "${texto}"`;
 
         transMe.textContent = traducido;
         transMe.classList.remove("empty");
-        tagMe.textContent = "El cliente dijo (Español)";
+        tagMe.textContent = "→ Español";
+
+        ultimoAudio.client = { texto: traducido, lang: langA };
+        ultimoAudio.me = { texto: traducido, lang: langA };
+        btnReplayClient.disabled = false;
+        btnReplayMe.disabled = false;
       }
     }
 
-    async function modoTexto() {
-      const txt = prompt("Escribí algo para traducir:");
-      if (!txt || !txt.trim()) return;
+    function repetirAudio(lado) {
+      const dato = ultimoAudio[lado];
+      if (!dato || !dato.texto) return;
+
+      const miSesion = sesionId;
+      if (charlaActiva) {
+        procesando = true;
+        cancelarTimers();
+        detenerReconocimiento();
+        actualizarIndicadorTurno();
+      }
+      const prevVoz = vozActiva;
+      vozActiva = true;
+      hablarYContinuar(dato.texto, dato.lang, miSesion);
+      vozActiva = prevVoz;
+    }
+
+    function abrirModoTexto() {
+      document.getElementById("textBar").classList.add("open");
+      document.getElementById("navTexto").classList.add("active");
+      document.getElementById("navVivo").classList.remove("active");
+      setTimeout(() => document.getElementById("textInput").focus(), 50);
+    }
+
+    function cerrarModoTexto() {
+      document.getElementById("textBar").classList.remove("open");
+      document.getElementById("navTexto").classList.remove("active");
+      document.getElementById("navVivo").classList.add("active");
+    }
+
+    async function enviarTexto() {
+      const input = document.getElementById("textInput");
+      const txt = input.value.trim();
+      if (!txt) return;
+      input.value = "";
 
       const miSesion = sesionId;
       if (charlaActiva) {
@@ -997,7 +1243,7 @@ Texto: "${texto}"`;
       const langB = document.getElementById("langB").value;
 
       setEstado("Traduciendo...");
-      const res = await traducirBidireccional(txt.trim(), nombreB, true);
+      const res = await traducirBidireccional(txt, nombreB, true);
       if (miSesion !== sesionId) return;
 
       if (res.error) {
@@ -1010,12 +1256,13 @@ Texto: "${texto}"`;
       }
 
       const esMio = res.origen === "ES";
-      mostrarMensajeYTraduccion(txt.trim(), res.traduccion, esMio, nombreB);
+      mostrarMensajeYTraduccion(txt, res.traduccion, esMio, nombreB);
       turnoTurista = esMio;
       actualizarIndicadorTurno();
       hablarYContinuar(res.traduccion, esMio ? langB : langA, miSesion);
     }
 
+    inicializarDesdeUrl();
     actualizarBotonApi();
     actualizarIndicadorTurno();
   </script>
